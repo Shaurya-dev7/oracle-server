@@ -27,6 +27,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   coordinate:
@@ -148,6 +149,7 @@ jobs:
           & "${env:GITHUB_WORKSPACE}/repo/orbit-runner.ps1" @splat
 
       - name: Commit deployment-state.json to orbit-state ONLY if meaningful state changed
+        id: state-commit
         if: always() && inputs.dry_run != true
         shell: pwsh
         run: |
@@ -158,6 +160,7 @@ jobs:
 
           if (-not (Test-Path -LiteralPath $stateFile)) {
             Write-Host 'No deployment-state.json written; skipping commit.'
+            "changed=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             exit 0
           }
 
@@ -179,20 +182,79 @@ jobs:
 
           if (-not $shouldCommit) {
             Write-Host 'Deployment state unchanged (ignoring timestamps); skipping commit to orbit-state.'
+            "changed=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             exit 0
           }
 
           Push-Location $stateDir
           try {
-            $mode = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).mode
-            $winner = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).winner
+            $stateObj = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+            $mode   = [string]$stateObj.mode
+            $winner = [string]$stateObj.winner
             git add deployment-state.json
             git commit -m "state: mode=$mode winner=$winner [skip ci]"
             git push origin orbit-state
+            "changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "mode=$mode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "winner=$winner" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             Write-Host "Committed updated state to orbit-state (mode=$mode, winner=$winner)."
           } finally {
             Pop-Location
           }
+
+      - name: Open GitHub Issue on server launch, completion, or stop (triggers GitHub email)
+        if: always() && inputs.dry_run != true && (steps.state-commit.outputs.changed == 'true' || job.status == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_CHANGED: ${{ steps.state-commit.outputs.changed }}
+          STATE_MODE: ${{ steps.state-commit.outputs.mode }}
+          STATE_WINNER: ${{ steps.state-commit.outputs.winner }}
+          JOB_STATUS: ${{ job.status }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $runUrl = "${env:GITHUB_SERVER_URL}/${repo}/actions/runs/${env:GITHUB_RUN_ID}"
+          $stateFile = Join-Path $env:GITHUB_WORKSPACE 'state/deployment-state.json'
+
+          if ($env:STATE_CHANGED -eq 'true' -and $env:STATE_MODE -eq 'OPEN') {
+            # Ignore pure initial OPEN creation (no VM launched yet).
+            Write-Host 'Initial OPEN state recorded; no notification issue needed.'
+            exit 0
+          }
+
+          if ($env:STATE_CHANGED -eq 'true') {
+            $title = "[Oracle Orbit] Status: $($env:STATE_MODE) (winner: $($env:STATE_WINNER))"
+            $bodyLines = @(
+              "Oracle Orbit deployment state changed.",
+              "",
+              "- **Mode:** ``$($env:STATE_MODE)``",
+              "- **Winner:** ``$($env:STATE_WINNER)``",
+              "- **Workflow run:** $runUrl",
+              ""
+            )
+            if (Test-Path -LiteralPath $stateFile) {
+              $bodyLines += "### Current ``deployment-state.json``"
+              $bodyLines += '```json'
+              $bodyLines += (Get-Content -LiteralPath $stateFile -Raw).Trim()
+              $bodyLines += '```'
+            }
+            $bodyLines += ""
+            $bodyLines += "Check the run logs for the assigned public IPv4 address (no secrets are included in this issue)."
+          } else {
+            # Workflow failed / stopped unexpectedly.
+            $title = "[Oracle Orbit] Workflow stopped / failed (run #$($env:GITHUB_RUN_NUMBER))"
+            $bodyLines = @(
+              "The Oracle Orbit scheduled workflow ended with status ``$($env:JOB_STATUS)``.",
+              "",
+              "- **Workflow run:** $runUrl",
+              "- Inspect the logs to see whether action is needed (auth, quota, config, discovery, or MANUAL_REVIEW_REQUIRED)."
+            )
+          }
+
+          $body = $bodyLines -join "`n"
+          gh issue create -R $repo --title $title --body $body
+          Write-Host "Opened notification issue: $title"
 
       - name: Upload sanitized run logs (7-day retention)
         if: always()
