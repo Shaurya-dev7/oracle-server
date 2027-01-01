@@ -2,8 +2,9 @@ name: Oracle Orbit Scheduled Coordinator
 
 on:
   schedule:
-    # Free-friendly: every 30 minutes (~48 runs/day, ~1,440 runs/month).
-    - cron: '*/30 * * * *'
+    # 24x7 off-peak every 10 minutes (avoids congested :00/:30 GitHub cron marks).
+    # Unlimited free minutes apply while this repository is Public.
+    - cron: '4,14,24,34,44,54 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
