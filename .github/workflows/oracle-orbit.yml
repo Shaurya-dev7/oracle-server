@@ -141,11 +141,11 @@ jobs:
         run: |
           $selectedRole = '${{ inputs.role }}'
           if ([string]::IsNullOrWhiteSpace($selectedRole)) { $selectedRole = 'auto' }
-          $argsList = @('-Role', $selectedRole)
+          $splat = @{ Role = $selectedRole }
           if ('${{ inputs.dry_run }}' -eq 'true') {
-            $argsList += '-DryRun'
+            $splat['DryRun'] = $true
           }
-          & "${env:GITHUB_WORKSPACE}/repo/orbit-runner.ps1" @argsList
+          & "${env:GITHUB_WORKSPACE}/repo/orbit-runner.ps1" @splat
 
       - name: Commit deployment-state.json to orbit-state ONLY if meaningful state changed
         if: always() && inputs.dry_run != true
