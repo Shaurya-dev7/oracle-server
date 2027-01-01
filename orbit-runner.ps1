@@ -81,15 +81,17 @@ function Invoke-OrbitSingleShot {
         return @{ Result = $res; RoleAttempted = $nextRole }
     }
 
-    # OPEN mode: try 12 GB preferred first. Only fall back to 1st 6 GB on Capacity unavailable.
-    $prefRes = Invoke-OrbitCompetitor -Config $Config -Role 'preferred' -Once -DryRun:$DryRun -SkipPreflight:$SkipPreflight
-    if ($prefRes -ne 'CAPACITY_UNAVAILABLE') {
-        return @{ Result = $prefRes; RoleAttempted = 'preferred' }
+    # OPEN mode: strictly ONE launch attempt per scheduled tick to avoid OCI HTTP 429
+    # (TooManyRequests). Alternate between preferred 12 GB and 6 GB slot A across ticks
+    # so both sizes are actively hunted 24x7 without tripping launch rate limits.
+    $runNum = 0
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_RUN_NUMBER)) {
+        [void][int]::TryParse($env:GITHUB_RUN_NUMBER, [ref]$runNum)
     }
-
-    Write-Host '12 GB capacity unavailable; attempting one 6 GB slot (orbit-6gb-A) for this tick...' -ForegroundColor Yellow
-    $fbRes = Invoke-OrbitCompetitor -Config $Config -Role 'sixGbA' -Once -DryRun:$DryRun -SkipPreflight:$true
-    return @{ Result = $fbRes; RoleAttempted = 'sixGbA' }
+    $targetRole = if ($runNum -gt 0 -and ($runNum % 2 -eq 0)) { 'sixGbA' } else { 'preferred' }
+    Write-Host "OPEN mode (tick #$runNum): attempting one launch for role '$targetRole'..." -ForegroundColor Cyan
+    $res = Invoke-OrbitCompetitor -Config $Config -Role $targetRole -Once -DryRun:$DryRun -SkipPreflight:$SkipPreflight
+    return @{ Result = $res; RoleAttempted = $targetRole }
 }
 
 # Only run entrypoint logic when invoked directly (not when dot-sourced by Pester tests).
@@ -105,6 +107,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         'RECONCILED_CREATED',
         'CAPACITY_UNAVAILABLE',
         'LOCK_BUSY',
+        'STOPPED_RATELIMIT',
         'DRY_RUN_ELIGIBLE',
         'STOPPED_BY_WINNER',
         'SINGLE_12GB',

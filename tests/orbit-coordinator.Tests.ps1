@@ -851,12 +851,21 @@ Describe 'Oracle Orbit 3-Script Coordinator (Mocked Pester Suite)' {
             $dry['Result'] | Should Be 'DRY_RUN_ELIGIBLE'
             $script:LaunchAttempts.Count | Should Be 0
 
-            # Auto in OPEN mode: tries orbit-prod (capacity fail) -> tries orbit-6gb-A (succeeds -> DUAL_6GB_PENDING)
+            # Auto in OPEN mode: strictly 1 launch attempt per tick (alternates via GITHUB_RUN_NUMBER)
+            $env:GITHUB_RUN_NUMBER = '1'
+            $rOpen1 = Invoke-OrbitSingleShot -Config $cfg -Role 'auto' -SkipPreflight
+            $rOpen1['Result'] | Should Be 'CAPACITY_UNAVAILABLE'
+            $rOpen1['RoleAttempted'] | Should Be 'preferred'
+            $script:LaunchAttempts.Count | Should Be 1
+
+            # Next tick (even): attempts orbit-6gb-A (succeeds -> DUAL_6GB_PENDING)
+            $env:GITHUB_RUN_NUMBER = '2'
             $r1 = Invoke-OrbitSingleShot -Config $cfg -Role 'auto' -SkipPreflight
             $r1['Result'] | Should Be 'LAUNCHED'
             $r1['RoleAttempted'] | Should Be 'sixGbA'
             $st1 = Read-OrbitState -Config $cfg -OwnerName 'test' -Role 'test'
             $st1['mode'] | Should Be 'DUAL_6GB_PENDING'
+            Remove-Item Env:GITHUB_RUN_NUMBER -ErrorAction SilentlyContinue
 
             # Auto in DUAL_6GB_PENDING: skips orbit-prod permanently and launches orbit-6gb-B -> DUAL_6GB_COMPLETE
             $r2 = Invoke-OrbitSingleShot -Config $cfg -Role 'auto' -SkipPreflight
