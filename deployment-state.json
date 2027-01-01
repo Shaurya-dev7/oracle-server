@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "mode": "OPEN",
+  "winner": "",
+  "deploymentComplete": false,
+  "maxOcpus": 2.0,
+  "maxMemoryInGBs": 12.0,
+  "allocatedOcpus": 0.0,
+  "allocatedMemoryInGBs": 0.0,
+  "instances": {},
+  "lastSuccessfulDiscoveryUtc": "2027-01-01T16:12:05.3437938Z",
+  "lastUpdatedUtc": "2027-01-01T16:12:05.3470133Z"
+}
