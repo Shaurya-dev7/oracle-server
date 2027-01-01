@@ -57,11 +57,14 @@ jobs:
           if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -eq '3.4.0' })) {
             Install-Module -Name Pester -RequiredVersion 3.4.0 -Force -Scope CurrentUser -SkipPublisherCheck
           }
-          # Pester 3.4.0 probes Get-WmiObject on import; stub it cleanly on Linux pwsh.
-          if (-not (Get-Command Get-WmiObject -ErrorAction SilentlyContinue)) {
+          # Pester 3.4.0 calls Get-WmiObject via Get-Command during Import-Module on Linux pwsh.
+          if (-not $IsWindows) {
             function global:Get-WmiObject { param([Parameter(ValueFromRemainingArguments)]$Args) return $null }
           }
-          Import-Module Pester -RequiredVersion 3.4.0 -ErrorAction Stop
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          Import-Module Pester -RequiredVersion 3.4.0
+          $ErrorActionPreference = $prevEap
           $res = Invoke-Pester -Script './tests/orbit-coordinator.Tests.ps1' -PassThru
           if ($res.FailedCount -gt 0) {
             exit 1
