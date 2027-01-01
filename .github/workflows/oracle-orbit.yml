@@ -1,0 +1,211 @@
+name: Oracle Orbit Scheduled Coordinator
+
+on:
+  schedule:
+    # Free-friendly: every 30 minutes (~48 runs/day, ~1,440 runs/month).
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Read-only preflight & discovery check (no OCI launch)'
+        type: boolean
+        default: false
+      role:
+        description: 'Coordinator role for this run'
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - preferred
+          - sixGbA
+          - sixGbB
+
+concurrency:
+  # Prevent overlapping runs and never cancel an in-flight LaunchInstance.
+  group: oracle-orbit-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  coordinate:
+    runs-on: ubuntu-latest
+    # Instant kill switch via repo variable ORBIT_ENABLED=false.
+    if: vars.ORBIT_ENABLED != 'false'
+
+    steps:
+      - name: Checkout code repository
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          persist-credentials: false
+
+      - name: Checkout orbit-state branch (create orphan if missing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          if git ls-remote --exit-code --heads "$REMOTE_URL" orbit-state >/dev/null 2>&1; then
+            git clone --single-branch --branch orbit-state "$REMOTE_URL" state
+          else
+            echo "Creating new orphan orbit-state branch..."
+            mkdir -p state
+            cd state
+            git init -b orbit-state
+            git remote add origin "$REMOTE_URL"
+            echo "# Oracle Orbit deployment state branch (auto-managed)" > README.md
+            git add README.md
+            git commit -m "chore: initialize orbit-state branch"
+            git push -u origin orbit-state
+            cd ..
+          fi
+          mkdir -p state/logs
+
+      - name: Snapshot prior state for change detection
+        shell: pwsh
+        run: |
+          $stateFile = Join-Path $env:GITHUB_WORKSPACE 'state/deployment-state.json'
+          $snapFile  = Join-Path $env:RUNNER_TEMP 'state-before.json'
+          if (Test-Path -LiteralPath $stateFile) {
+            Copy-Item -LiteralPath $stateFile -Destination $snapFile -Force
+          }
+
+      - name: Set up Python & install OCI CLI (cached)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Cache OCI CLI virtualenv
+        id: oci-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/oci-venv
+          key: oci-cli-3.99.1-${{ runner.os }}
+
+      - name: Install OCI CLI 3.99.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.oci-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m venv "${RUNNER_TEMP}/oci-venv"
+            "${RUNNER_TEMP}/oci-venv/bin/pip" install --quiet --upgrade pip
+            "${RUNNER_TEMP}/oci-venv/bin/pip" install --quiet "oci-cli==3.99.1"
+          fi
+          echo "${RUNNER_TEMP}/oci-venv/bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/oci-venv/bin/oci" --version
+
+      - name: Materialize OCI credentials & SSH public key in RUNNER_TEMP
+        shell: bash
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY_CONTENT: ${{ secrets.OCI_KEY_CONTENT }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          for var in OCI_USER_OCID OCI_TENANCY_OCID OCI_FINGERPRINT OCI_KEY_CONTENT SSH_PUBLIC_KEY; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required GitHub Secret: $var"
+              exit 1
+            fi
+          done
+
+          OCI_DIR="${RUNNER_TEMP}/.oci"
+          mkdir -p "$OCI_DIR"
+          chmod 700 "$OCI_DIR"
+
+          printf '%s\n' "$OCI_KEY_CONTENT" > "${OCI_DIR}/oci_api_key.pem"
+          chmod 600 "${OCI_DIR}/oci_api_key.pem"
+
+          printf '[ORACLE]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=ap-mumbai-1\nkey_file=%s/oci_api_key.pem\n' \
+            "$OCI_USER_OCID" "$OCI_FINGERPRINT" "$OCI_TENANCY_OCID" "$OCI_DIR" > "${OCI_DIR}/config"
+          chmod 600 "${OCI_DIR}/config"
+
+          printf '%s\n' "$SSH_PUBLIC_KEY" > "${RUNNER_TEMP}/ssh_pub.pub"
+          chmod 600 "${RUNNER_TEMP}/ssh_pub.pub"
+
+      - name: Run Oracle Orbit single-shot coordinator
+        shell: pwsh
+        env:
+          ORBIT_OCI_EXE_PATH: ${{ runner.temp }}/oci-venv/bin/oci
+          ORBIT_OCI_CONFIG_FILE: ${{ runner.temp }}/.oci/config
+          ORBIT_SSH_PUBLIC_KEY_PATH: ${{ runner.temp }}/ssh_pub.pub
+          ORBIT_STATE_DIR: ${{ github.workspace }}/state
+        run: |
+          $selectedRole = '${{ inputs.role }}'
+          if ([string]::IsNullOrWhiteSpace($selectedRole)) { $selectedRole = 'auto' }
+          $argsList = @('-Role', $selectedRole)
+          if ('${{ inputs.dry_run }}' -eq 'true') {
+            $argsList += '-DryRun'
+          }
+          & "${env:GITHUB_WORKSPACE}/repo/orbit-runner.ps1" @argsList
+
+      - name: Commit deployment-state.json to orbit-state ONLY if meaningful state changed
+        if: always() && inputs.dry_run != true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stateDir  = Join-Path $env:GITHUB_WORKSPACE 'state'
+          $stateFile = Join-Path $stateDir 'deployment-state.json'
+          $snapFile  = Join-Path $env:RUNNER_TEMP 'state-before.json'
+
+          if (-not (Test-Path -LiteralPath $stateFile)) {
+            Write-Host 'No deployment-state.json written; skipping commit.'
+            exit 0
+          }
+
+          function Get-SemanticStateJson([string]$Path) {
+            $obj = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -Depth 20
+            $obj.Remove('lastSuccessfulDiscoveryUtc')
+            $obj.Remove('lastUpdatedUtc')
+            return ($obj | ConvertTo-Json -Depth 20 -Compress)
+          }
+
+          $shouldCommit = $true
+          if (Test-Path -LiteralPath $snapFile) {
+            $before = Get-SemanticStateJson -Path $snapFile
+            $after  = Get-SemanticStateJson -Path $stateFile
+            if ($before -eq $after) {
+              $shouldCommit = $false
+            }
+          }
+
+          if (-not $shouldCommit) {
+            Write-Host 'Deployment state unchanged (ignoring timestamps); skipping commit to orbit-state.'
+            exit 0
+          }
+
+          Push-Location $stateDir
+          try {
+            $mode = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).mode
+            $winner = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).winner
+            git add deployment-state.json
+            git commit -m "state: mode=$mode winner=$winner [skip ci]"
+            git push origin orbit-state
+            Write-Host "Committed updated state to orbit-state (mode=$mode, winner=$winner)."
+          } finally {
+            Pop-Location
+          }
+
+      - name: Upload sanitized run logs (7-day retention)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-logs-${{ github.run_id }}
+          path: state/logs/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Cleanup OCI credentials and SSH public key
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "${RUNNER_TEMP}/.oci" "${RUNNER_TEMP}/ssh_pub.pub" "${RUNNER_TEMP}/state-before.json"

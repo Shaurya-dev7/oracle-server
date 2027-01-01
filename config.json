@@ -1,0 +1,68 @@
+{
+  "oci": {
+    "executablePath": "C:\\Program Files (x86)\\Oracle\\oci_cli\\oci.exe",
+    "configFilePath": "C:\\Users\\Shaurya Deep Rai\\.oci\\config",
+    "profile": "ORACLE",
+    "region": "ap-mumbai-1",
+    "regionName": "Mumbai, India",
+    "tenancyId": "ocid1.tenancy.oc1..aaaaaaaadv3liuja3o5z47siptwqi3nwhdm6f4zxkfeysejjhzaxkahmkdwq",
+    "compartmentId": "ocid1.tenancy.oc1..aaaaaaaadv3liuja3o5z47siptwqi3nwhdm6f4zxkfeysejjhzaxkahmkdwq",
+    "userId": "ocid1.user.oc1..aaaaaaaa5izdaowlxytpeylrgesiankvlxu46o2wrpn5epxjsod4ev3pxg4q",
+    "availabilityDomain": "ArBu:AP-MUMBAI-1-AD-1"
+  },
+  "network": {
+    "vcnId": "ocid1.vcn.oc1.ap-mumbai-1.amaaaaaanwamobianmhis6mh6b76qv5qqtmcfw4rxd3wbd4l6yyq3xmjvfxq",
+    "subnetId": "ocid1.subnet.oc1.ap-mumbai-1.aaaaaaaai7smyyym6uq75eltonjgwj2bswc2krzpnmwre63n3n5h754rbb2q",
+    "expectedSubnetName": "public subnet-orbit-vcn",
+    "subnetCidr": "10.0.0.0/24",
+    "securityListId": "ocid1.securitylist.oc1.ap-mumbai-1.aaaaaaaak5b62ceza7op76ywmcuzsjkpkenqa2yarlfygw5xeyht547qdiea",
+    "routeTableId": "ocid1.routetable.oc1.ap-mumbai-1.aaaaaaaake7t737dk5g2ifxi5ulxnntbd5iginzdyg54vigeqccvu3bdb4wa",
+    "dhcpOptionsId": "ocid1.dhcpoptions.oc1.ap-mumbai-1.aaaaaaaalii2wpkopwj24wcbj6q3gmmdrcwhxxjmg75ehb2wr52hbabkmvza",
+    "assignPublicIp": true
+  },
+  "compute": {
+    "shape": "VM.Standard.A1.Flex",
+    "imageId": "ocid1.image.oc1.ap-mumbai-1.aaaaaaaa4sogqgbnshyvaejsymmzrq424rjlxzp2rdmmi3dftvd4tiqvoifq",
+    "operatingSystem": "Ubuntu 24.04 Minimal ARM64",
+    "sshPublicKeyPath": "C:\\Users\\Shaurya Deep Rai\\OneDrive\\Desktop\\Oracle_Orbit\\ssh-key-2027-01-01.key_public.pub",
+    "launchMaxWaitSeconds": 1200
+  },
+  "limits": {
+    "shape": "VM.Standard.A1.Flex",
+    "maxOcpus": 2,
+    "maxMemoryInGBs": 12
+  },
+  "instances": {
+    "preferred": {
+      "displayName": "orbit-prod",
+      "ocpus": 2,
+      "memoryInGBs": 12,
+      "logFileName": "orbit-12gb.log"
+    },
+    "sixGbA": {
+      "displayName": "orbit-6gb-A",
+      "ocpus": 1,
+      "memoryInGBs": 6,
+      "logFileName": "orbit-6gb-A.log"
+    },
+    "sixGbB": {
+      "displayName": "orbit-6gb-B",
+      "ocpus": 1,
+      "memoryInGBs": 6,
+      "logFileName": "orbit-6gb-B.log"
+    }
+  },
+  "automation": {
+    "retryIntervalSeconds": 600,
+    "retryCheckIntervalSeconds": 5,
+    "logsDirectory": "logs",
+    "coordinatorLogFilePath": "logs\\deployment-coordinator.log",
+    "lockFilePath": "logs\\.orbit-deploy.lock",
+    "stateFilePath": "logs\\deployment-state.json",
+    "stateLockFilePath": "logs\\deployment-state.lock",
+    "lockWaitSeconds": 45,
+    "lockTtlSeconds": 1500,
+    "lockPollMilliseconds": 250,
+    "tenancyDiscoveryRequired": true
+  }
+}

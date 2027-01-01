@@ -1,0 +1,20 @@
+# Secrets and private keys — NEVER commit these!
+*.key
+*.pem
+*_pvt*
+some_keys.txt
+.oci/
+.env
+.env.*
+
+# Local runtime logs, locks, and installers
+logs/
+*.log
+*.lock
+*.msi
+deployment-state.json
+deployment-state.json.tmp.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

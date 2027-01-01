@@ -1,0 +1,64 @@
+name: CI Tests (Mocked — No OCI Calls)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mocked-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify .gitignore protects secrets
+        shell: pwsh
+        run: |
+          $gi = Get-Content -LiteralPath '.gitignore' -Raw
+          foreach ($pat in @('*.key', '*.pem', '*_pvt*', 'some_keys.txt', '.oci/', 'logs/')) {
+            if ($gi -notmatch [regex]::Escape($pat)) {
+              throw ".gitignore is missing required secret guard: $pat"
+            }
+          }
+          Write-Host 'PASS: .gitignore protects private keys, credentials, and logs.'
+
+      - name: AST syntax check on all PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path '.' -Recurse -Filter '*.ps1'
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e.Count -gt 0) {
+              $e | ForEach-Object { Write-Error "$($f.Name):$($_.Extent.StartLineNumber): $($_.Message)" }
+              exit 1
+            }
+            Write-Host "PASS: $($f.Name) (0 syntax errors)"
+          }
+
+      - name: Validate config.json schema
+        shell: pwsh
+        run: |
+          $cfg = Get-Content -LiteralPath 'config.json' -Raw | ConvertFrom-Json -AsHashtable -Depth 20
+          if ($cfg['limits']['maxOcpus'] -gt 2 -or $cfg['limits']['maxMemoryInGBs'] -gt 12) {
+            throw 'config.json exceeds Always Free A1 cap (2 OCPU / 12 GB)!'
+          }
+          Write-Host 'PASS: config.json schema and Always Free cap verified.'
+
+      - name: Install Pester 3.4.0 and run mocked test suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -eq '3.4.0' })) {
+            Install-Module -Name Pester -RequiredVersion 3.4.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          }
+          Import-Module Pester -RequiredVersion 3.4.0
+          $res = Invoke-Pester -Script './tests/orbit-coordinator.Tests.ps1' -PassThru
+          if ($res.FailedCount -gt 0) {
+            exit 1
+          }
