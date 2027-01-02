@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oracle Orbit — Mission Control</title>
+  <meta name="description" content="Real-time glassmorphism operations dashboard for Oracle Orbit OCI Always Free ARM automation." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" defer></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Ambient depth mesh background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-cyan"></div>
+    <div class="orb orb-indigo"></div>
+    <div class="orb orb-violet"></div>
+    <div class="orb orb-emerald"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Floating Glass Nav -->
+    <header class="glass-nav">
+      <div class="brand">
+        <div class="brand-mark">
+          <div class="brand-ring"></div>
+          <i data-lucide="orbit"></i>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">Oracle Orbit</div>
+          <div class="brand-sub">
+            <span class="mono">ap-mumbai-1</span>
+            <span class="dot-sep">·</span>
+            <span class="mono">BOM · AD-1</span>
+            <span class="dot-sep">·</span>
+            <span class="mono">VM.Standard.A1.Flex</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-center">
+        <div class="status-pill" id="globalStatusPill">
+          <span class="pulse-dot cyan" id="globalPulseDot"></span>
+          <span id="globalStatusText">Connecting…</span>
+        </div>
+      </div>
+
+      <div class="nav-actions">
+        <div class="countdown-chip" title="Auto-refresh interval">
+          <svg class="ring-svg" viewBox="0 0 24 24">
+            <circle class="ring-bg" cx="12" cy="12" r="9.5"></circle>
+            <circle class="ring-fg" id="refreshRing" cx="12" cy="12" r="9.5"></circle>
+          </svg>
+          <span class="mono" id="refreshCountdown">120s</span>
+        </div>
+
+        <button class="icon-btn" id="refreshBtn" title="Refresh telemetry now" aria-label="Refresh">
+          <i data-lucide="refresh-cw"></i>
+        </button>
+
+        <button class="icon-btn" id="notifyBtn" title="Toggle desktop alert when a VM launches" aria-label="Notifications">
+          <i data-lucide="bell"></i>
+        </button>
+
+        <button class="icon-btn" id="settingsBtn" title="Settings & optional GitHub token" aria-label="Settings">
+          <i data-lucide="sliders-horizontal"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Rate-limit / Warning Banner (hidden unless needed) -->
+    <div class="alert-banner hidden" id="alertBanner">
+      <i data-lucide="alert-triangle"></i>
+      <span id="alertBannerText"></span>
+      <button class="banner-action" id="bannerSettingsBtn">Add Token</button>
+    </div>
+
+    <!-- Bento Grid -->
+    <main class="bento-grid">
+      <!-- HERO: Coordinator State Pipeline & Live Countdown -->
+      <section class="card hero-card span-12">
+        <div class="hero-top">
+          <div>
+            <div class="eyebrow">
+              <i data-lucide="radar"></i>
+              <span>Coordinator State Machine · Live Telemetry</span>
+            </div>
+            <h1 class="hero-mode" id="heroMode">Initializing…</h1>
+            <p class="hero-desc" id="heroDesc">Fetching live deployment state and GitHub Actions telemetry from Shaurya-dev7/oracle-server…</p>
+          </div>
+
+          <div class="hero-right">
+            <div class="next-tick-box">
+              <div class="nt-label">Estimated Next Hunt</div>
+              <div class="nt-value mono" id="nextTickCountdown">--:--</div>
+              <div class="nt-sub">
+                Next target: <span class="mono highlight-cyan" id="nextTargetRole">calculating…</span>
+              </div>
+            </div>
+
+            <div class="hero-buttons">
+              <button class="btn btn-primary" id="triggerRunBtn" title="Trigger immediate workflow_dispatch (requires PAT in Settings)">
+                <i data-lucide="zap"></i>
+                <span>Hunt Now</span>
+              </button>
+              <a class="btn btn-glass" href="https://github.com/Shaurya-dev7/oracle-server/actions/workflows/oracle-orbit.yml" target="_blank" rel="noopener">
+                <i data-lucide="external-link"></i>
+                <span>Actions</span>
+              </a>
+              <a class="btn btn-glass" href="https://github.com/Shaurya-dev7/oracle-server/tree/orbit-state" target="_blank" rel="noopener">
+                <i data-lucide="git-branch"></i>
+                <span>State</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Visual State Pipeline -->
+        <div class="pipeline" id="statePipeline">
+          <div class="pipe-node" data-mode="OPEN">
+            <div class="pipe-icon"><i data-lucide="search"></i></div>
+            <div class="pipe-text">
+              <div class="pipe-title">OPEN</div>
+              <div class="pipe-sub">Alternating 12 GB &amp; 6 GB</div>
+            </div>
+          </div>
+          <div class="pipe-connector"><span class="pipe-flow"></span></div>
+          <div class="pipe-node" data-mode="DUAL_6GB_PENDING">
+            <div class="pipe-icon"><i data-lucide="server"></i></div>
+            <div class="pipe-text">
+              <div class="pipe-title">DUAL_6GB_PENDING</div>
+              <div class="pipe-sub">1st 6 GB won · 12 GB off</div>
+            </div>
+          </div>
+          <div class="pipe-connector"><span class="pipe-flow"></span></div>
+          <div class="pipe-node" data-mode="DUAL_6GB_COMPLETE">
+            <div class="pipe-icon"><i data-lucide="check-circle-2"></i></div>
+            <div class="pipe-text">
+              <div class="pipe-title">DUAL_6GB_COMPLETE</div>
+              <div class="pipe-sub">2 × 1 OCPU / 6 GB live</div>
+            </div>
+          </div>
+          <div class="pipe-divider">OR</div>
+          <div class="pipe-node node-indigo" data-mode="SINGLE_12GB">
+            <div class="pipe-icon"><i data-lucide="cpu"></i></div>
+            <div class="pipe-text">
+              <div class="pipe-title">SINGLE_12GB</div>
+              <div class="pipe-sub">1 × 2 OCPU / 12 GB live</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KPI STRIP -->
+      <section class="card kpi-card span-3">
+        <div class="kpi-head">
+          <span class="kpi-label">Success Rate</span>
+          <span class="kpi-icon emerald"><i data-lucide="shield-check"></i></span>
+        </div>
+        <div class="kpi-value mono" id="kpiSuccessRate">--%</div>
+        <div class="kpi-foot" id="kpiSuccessFoot">Loading recent runs…</div>
+      </section>
+
+      <section class="card kpi-card span-3">
+        <div class="kpi-head">
+          <span class="kpi-label">Total Hunt Attempts</span>
+          <span class="kpi-icon cyan"><i data-lucide="activity"></i></span>
+        </div>
+        <div class="kpi-value mono" id="kpiTotalRuns">--</div>
+        <div class="kpi-foot" id="kpiRunsFoot">Last 24h: --</div>
+      </section>
+
+      <section class="card kpi-card span-3">
+        <div class="kpi-head">
+          <span class="kpi-label">Avg Cycle Duration</span>
+          <span class="kpi-icon indigo"><i data-lucide="timer"></i></span>
+        </div>
+        <div class="kpi-value mono" id="kpiAvgDuration">--</div>
+        <div class="kpi-foot" id="kpiDurationFoot">Fastest: -- · Slowest: --</div>
+      </section>
+
+      <section class="card kpi-card span-3">
+        <div class="kpi-head">
+          <span class="kpi-label">CI Test Health</span>
+          <span class="kpi-icon violet"><i data-lucide="flask-conical"></i></span>
+        </div>
+        <div class="kpi-value mono" id="kpiCiStatus">--</div>
+        <div class="kpi-foot" id="kpiCiFoot">Mocked Pester · windows-latest</div>
+      </section>
+
+      <!-- CHART (8 cols) + ALLOCATION GAUGES & SLOTS (4 cols) -->
+      <section class="card chart-card span-8">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Execution Duration &amp; Stability</h2>
+            <p class="card-sub">Live cycle times from GitHub Actions runs (hover points for run telemetry)</p>
+          </div>
+          <div class="segmented" id="chartRangeToggle">
+            <button data-range="20" class="active">20</button>
+            <button data-range="50">50</button>
+            <button data-range="100">100</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="durationChart"></canvas>
+        </div>
+      </section>
+
+      <section class="card alloc-card span-4">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Always Free Quota</h2>
+            <p class="card-sub">Tenancy-wide hard cap · Mumbai AD-1</p>
+          </div>
+          <span class="mini-badge">STRICT</span>
+        </div>
+
+        <div class="gauge-row">
+          <div class="gauge-item">
+            <div class="gauge-top">
+              <span>OCPU</span>
+              <span class="mono" id="ocpuLabel">0 / 2</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill cyan" id="ocpuBar" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-top">
+              <span>Memory</span>
+              <span class="mono" id="memLabel">0 / 12 GB</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill indigo" id="memBar" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slot-list" id="slotList">
+          <div class="slot-row" id="slotProd">
+            <div class="slot-left">
+              <span class="slot-dot"></span>
+              <div>
+                <div class="slot-name mono">orbit-prod</div>
+                <div class="slot-spec">2 OCPU · 12 GB · Preferred</div>
+              </div>
+            </div>
+            <span class="slot-badge hunting">HUNTING</span>
+          </div>
+          <div class="slot-row" id="slotA">
+            <div class="slot-left">
+              <span class="slot-dot"></span>
+              <div>
+                <div class="slot-name mono">orbit-6gb-A</div>
+                <div class="slot-spec">1 OCPU · 6 GB · Slot A</div>
+              </div>
+            </div>
+            <span class="slot-badge hunting">HUNTING</span>
+          </div>
+          <div class="slot-row" id="slotB">
+            <div class="slot-left">
+              <span class="slot-dot"></span>
+              <div>
+                <div class="slot-name mono">orbit-6gb-B</div>
+                <div class="slot-spec">1 OCPU · 6 GB · Slot B</div>
+              </div>
+            </div>
+            <span class="slot-badge standby">STANDBY</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- INSTANCES & SSH + ALERTS -->
+      <section class="card span-6">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Provisioned Instances &amp; SSH</h2>
+            <p class="card-sub">Authoritative snapshot from <span class="mono">orbit-state/deployment-state.json</span></p>
+          </div>
+          <span class="mono muted-sm" id="lastDiscoveryText">Last sync: --</span>
+        </div>
+        <div id="instancesContainer" class="instances-container">
+          <div class="empty-state">
+            <div class="empty-ring"><i data-lucide="radar"></i></div>
+            <div class="empty-title">Hunting for Ampere A1 capacity…</div>
+            <div class="empty-sub">When Oracle allocates a VM in Mumbai AD-1, its OCID, lifecycle state, and ready-to-copy SSH command will appear here automatically.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-6">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Alerts &amp; Email Notifications</h2>
+            <p class="card-sub">Auto-opened GitHub Issues on launch, completion, or stop</p>
+          </div>
+          <a class="link-subtle" href="https://github.com/Shaurya-dev7/oracle-server/issues" target="_blank" rel="noopener">View all</a>
+        </div>
+        <div id="issuesContainer" class="issues-container">
+          <div class="empty-state compact">
+            <div class="empty-icon-sm emerald"><i data-lucide="check-circle-2"></i></div>
+            <div class="empty-title">All quiet — zero alerts</div>
+            <div class="empty-sub">No errors or launch notifications yet. You will receive a GitHub email immediately on status change.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXECUTION LOG TABLE -->
+      <section class="card span-12">
+        <div class="card-head table-head">
+          <div>
+            <h2 class="card-title">Recent Execution History</h2>
+            <p class="card-sub">Live runs from <span class="mono">oracle-orbit.yml</span> · cron-job.org triggers every 10 min</p>
+          </div>
+          <div class="table-controls">
+            <div class="search-box">
+              <i data-lucide="search"></i>
+              <input type="text" id="runSearch" placeholder="Filter run # or role…" />
+            </div>
+            <div class="segmented" id="runFilterToggle">
+              <button data-filter="all" class="active">All</button>
+              <button data-filter="success">Success</button>
+              <button data-filter="failure">Failed</button>
+              <button data-filter="in_progress">Live</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="runs-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Status</th>
+                <th>Target Role</th>
+                <th>Trigger</th>
+                <th>Duration</th>
+                <th>Started (IST)</th>
+                <th>Relative</th>
+                <th class="right">Logs</th>
+              </tr>
+            </thead>
+            <tbody id="runsTableBody">
+              <tr><td colspan="8" class="table-loading">Loading telemetry…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-footer">
+          <span class="mono muted-sm" id="tableSummary">Showing 0 runs</span>
+          <button class="btn btn-glass btn-sm" id="toggleMoreBtn">Show All</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div>
+        <span class="mono">Shaurya-dev7/oracle-server</span>
+        <span class="dot-sep">·</span>
+        <span>Zero secrets stored · Read-only live GitHub API</span>
+      </div>
+      <div class="mono" id="lastSyncFooter">Synced: --</div>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="settingsTitle">Mission Control Settings</h3>
+          <p class="card-sub">Stored locally in your browser only — never sent anywhere except api.github.com</p>
+        </div>
+        <button class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="field">
+          <label for="refreshIntervalSelect">Auto-refresh interval</label>
+          <select id="refreshIntervalSelect">
+            <option value="60">Every 60 seconds (60 req/hr max)</option>
+            <option value="120" selected>Every 2 minutes (Recommended)</option>
+            <option value="300">Every 5 minutes (Ultra light)</option>
+            <option value="0">Manual only</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="patInput">Optional GitHub Token (PAT)</label>
+          <input type="password" id="patInput" placeholder="github_pat_… (only for 5,000 req/hr & Hunt Now button)" autocomplete="off" />
+          <div class="field-hint">Without a token, public GitHub API allows 60 req/hr. Adding a fine-grained PAT (Actions: R/W) unlocks the <strong>Hunt Now</strong> button.</div>
+        </div>
+
+        <div class="field">
+          <label for="dryRunCheck" class="checkbox-label">
+            <input type="checkbox" id="dryRunCheck" />
+            <span>Trigger <strong>Hunt Now</strong> as dry-run (read-only check)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn btn-glass" id="clearTokenBtn">Clear Token</button>
+        <button class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast hidden" id="toast">
+    <i data-lucide="check"></i>
+    <span id="toastText">Copied</span>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
